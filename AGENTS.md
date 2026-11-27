@@ -32,6 +32,7 @@ Points to keep in mind:
 - The deployment address depends on the exact init code, which includes a hash of the Vyper source in its metadata: any change to `contracts/BountyBond.vy`, even to comments, changes the address.
 - `common.normalize_email` and `common.normalize_subject` define how submissions are hashed, and whoever checks bonds against submissions must apply exactly the same rules. Treat changes to them as breaking.
 - The contract's `computeSubmissionHash(email, subject)` hashes its inputs as given (they must already be normalized), and must not be called on-chain or through an untrusted RPC node, since that reveals the email and subject.
+- `scripts/bond.py` and `scripts/submission.py` mirror the bounty bot's submission rules (private repository), whose test vector generators import `common.normalize_email`, `common.normalize_subject`, `common.compute_submission_hash`, `common.salt_subject` (patching `secrets.token_hex`), `common.ScriptError`, `submission.read_submission`, `submission.ORIGINAL_SENDER` and `submission.POLICY`. Keep these names stable, keep the scripts at least as strict as the bot, and coordinate changes to the rules with bounty-bot.
 - `scripts/submission.py` parses `.eml` files with the standard library `email` package and is deliberately strict; it registers `X-Original-Sender` as an address header on its own copy of the header registry, so `policy.default` is not changed.
 
 ### Formal verification

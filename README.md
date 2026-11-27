@@ -12,6 +12,18 @@ just setup
 
 This creates a `.venv` virtual environment and installs the pinned dependencies from `requirements.txt`. The `just` recipes use `.venv` directly, so it does not need to be activated. Run `just` to list all recipes.
 
+## Submitting a report
+
+Please carefully read the [bug bounty rules](https://docs.safefoundation.org/security/bug-bounty) before submitting a report. Reports are sent by email, and a bot passes a report on to the triagers only if it follows the submission rules and was bonded before it arrived. To bond and send a report:
+
+1. Set up the scripts with `just setup`.
+2. Write the bond bundle with `just bond --owner <address> --email <the From address> --subject <subject>`. Keep the printed subject, which ends in a random salt, and the bond ID.
+3. Execute the bundle, in the Safe Transaction Builder or by sending its two transactions from an EOA in order, and wait until the bond transaction is in a block. Waiting for finality (about 15 minutes on mainnet) removes the risk of a reorg. The bond's block timestamp must be at or before the time the email arrives.
+4. Optionally, send the email to yourself first, download it as an `.eml` file and run `just submission FILE.eml --owner <address>`. The printed bond ID must match.
+5. Send the report to the bug bounty address as a **new** email (not a reply), from exactly the bonded address, with exactly the printed subject, and with text or HTML parts only: no attachments or inline images.
+6. An email that arrives before its bond is never checked again: send it again as a new email. Another email with the same address and subject is flagged to the triagers as a re-used submission.
+7. After the 30-day lockup, claim the bond back with `just claim --owner <address> --bond-id <ID>`. Claiming it before the email arrives leaves the email unbonded.
+
 ## Tools
 
 The scripts in `scripts/` are utilities for bonding bug bounty submissions. Bonds are posted and claimed on-chain, but the scripts never use private keys or connect to a node. Scripts that assist with on-chain interactions write a Safe Transaction Builder bundle (a JSON file in `bundles/`) that the owners of a Safe import into the Transaction Builder in the Safe UI, where it is simulated before being signed and executed.
