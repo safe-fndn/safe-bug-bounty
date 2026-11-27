@@ -343,9 +343,17 @@ def check_email(email):
     angle brackets, whitespace, quoted local part or domain literal. Raises a
     `ValueError` otherwise.
     """
-    local, at, domain = email.strip(string.whitespace).partition("@")
-    if not at or not is_dot_atom(local) or not is_dot_atom(domain):
+    if not is_addr_spec(email.strip(string.whitespace)):
         raise ValueError(f"not a plain email address (local@domain): {email!r}")
+
+
+def is_addr_spec(value):
+    """
+    Whether `value`, untrimmed, is `local@domain` of two dot-atoms, the
+    address grammar of `check_email`.
+    """
+    local, at, domain = value.partition("@")
+    return bool(at) and is_dot_atom(local) and is_dot_atom(domain)
 
 
 # The message for an email that `email_needs_warning`.

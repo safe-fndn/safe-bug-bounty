@@ -405,3 +405,78 @@ def test_main_original_sender(eml, capsys):
     hash = common.compute_submission_hash(EMAIL, SUBJECT)
     assert printed(output, "Email") == EMAIL
     assert printed(output, "Submission hash") == HexBytes(hash).to_0x_hex()
+
+
+HEADERS = ["From", submission.ORIGINAL_SENDER]
+
+
+def sender_message(header, *values):
+    """A raw email with a `header` for each of `values`, a sender header."""
+    senders = "".join(f"{header}: {value}\n" for value in values)
+    if header != "From":
+        senders += "From: Bounty <bounty@example.org>\n"
+    return f"{senders}Subject: {SUBJECT}\n\nDetails.\n".encode()
+
+
+@pytest.mark.parametrize("header", HEADERS)
+@pytest.mark.parametrize(
+    "value",
+    [
+        "alice@example.com",
+        "Alice <alice@example.com>",
+        '"Alice, B." <alice@example.com>',
+        '"Alice \\" <x>" <alice@example.com>',
+        "=?utf-8?q?Al=C3=AFce?= <alice@example.com>",
+        "<alice@example.com>",
+        "Alice\n <alice@example.com>",
+        "Alice <Alice@Example.COM> \t",
+    ],
+)
+def test_read_submission_sender(eml, header, value):
+    path = eml(sender_message(header, value))
+    assert submission.read_submission(path, header) == (EMAIL, SUBJECT)
+
+
+@pytest.mark.parametrize("header", HEADERS)
+@pytest.mark.parametrize(
+    "values",
+    [
+        [],
+        [EMAIL, EMAIL],
+        ["alice@example.com (Alice)"],
+        ["Alice (x) <alice@example.com>"],
+        ['"a b"@example.com'],
+        ["alice@[192.0.2.1]"],
+        ["alice@example.com, bob@example.com"],
+        ["Team: alice@example.com;"],
+        ["Alice <alice@example.com"],
+        ['"Alice <alice@example.com>'],
+        ["Alice < alice@example.com >"],
+        ["Alice <a@b> <alice@example.com>"],
+        ["alice"],
+    ],
+)
+def test_read_submission_rejects_sender(eml, header, values):
+    path = eml(sender_message(header, *values))
+    with pytest.raises(common.ScriptError, match=header):
+        submission.read_submission(path, header)
+
+
+def test_read_submission_rejects_non_utf8_sender(eml):
+    raw = f"From: \xe9lodie@example.com\nSubject: {SUBJECT}\n\nx\n".encode("latin-1")
+    with pytest.raises(common.ScriptError, match="From"):
+        submission.read_submission(eml(raw))
+
+
+@pytest.mark.parametrize("header", HEADERS)
+@pytest.mark.parametrize(
+    "address, warns",
+    [("élodie@example.com", False), ("\ua7dc@example.org", True)],
+)
+def test_main_sender_warning(eml, capsys, header, address, warns):
+    argv = [str(eml(sender_message(header, f"Name <{address}>")))]
+    submission.main(argv + (["--original-sender"] if header != "From" else []))
+    output = capsys.readouterr()
+
+    assert printed(output.out, "Email") == address.lower()
+    assert ("lowercasing depends on the Unicode version" in output.err) == warns
