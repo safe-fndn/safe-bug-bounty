@@ -81,6 +81,13 @@ def test_main_no_salt(salt, tmp_path, capsys):
     }
 
 
+@pytest.mark.parametrize("subject", ["a = ? b", "a?=b"])
+def test_main_subject_question_mark(subject, salt, tmp_path, capsys):
+    argv = ["--owner", OWNER, "--email", EMAIL, "--subject", subject, "--no-salt"]
+    bond.main(argv + ["--out", str(tmp_path / "bond.json")])
+    assert f"\n    {subject}\n" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     "email, warns",
     [("\ua7dc@example.org", True), ("élodie@example.com", False)],
@@ -177,6 +184,18 @@ def test_main_defaults(salt, monkeypatch, tmp_path, capsys, safe_token):
         (
             ["--owner", OWNER, "--email", EMAIL, "--subject", "Bug in Vault 🐛"],
             "argument --subject: the subject is not printable ASCII: '🐛'",
+        ),
+        (
+            ["--owner", OWNER, "--email", EMAIL, "--subject", "Synthetic =? finding"],
+            "argument --subject: the subject must not contain '=?'",
+        ),
+        (
+            ["--owner", OWNER, "--email", EMAIL, "--subject", "=?utf-8?q?Synthetic?="],
+            "argument --subject: the subject must not contain '=?'",
+        ),
+        (
+            ["--owner", OWNER, "--email", EMAIL, "--subject", "a=?b"],
+            "argument --subject: the subject must not contain '=?'",
         ),
     ],
 )
