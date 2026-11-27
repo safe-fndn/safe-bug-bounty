@@ -60,7 +60,7 @@ Writes a bundle that claims the bond back to the Safe that posted it. The claim 
 just submission FILE.eml [--owner SAFE] [options]
 ```
 
-Reads a submission email, such as one downloaded from Gmail with "Download message", and prints its sender, subject and submission hash. With `--owner`, it also prints the bond ID for that Safe, which can be compared with the bonds posted on-chain. The email must have a single sender and subject, the subject must follow the same rules as in `just bond`, and the email must not have attachments or any parts other than text.
+Reads a submission email, such as one downloaded from Gmail with "Download message", and prints its sender, subject and submission hash. With `--owner`, it also prints the bond ID for that Safe, which can be compared with the bonds posted on-chain. The email must have a single sender and subject, the subject must follow the same rules as in `just bond` (an encoded subject is only decoded in the narrow form that the bounty bot accepts: RFC 2047 encoded words in `us-ascii`, `utf-8` or `iso-8859-1`, separated from other text by spaces), and the email must not have attachments or any parts other than text.
 
 For emails received through the bug bounty mailing list, whose sender is rewritten to the list's address, use `--original-sender` to take the sender from the `X-Original-Sender` header instead.
 

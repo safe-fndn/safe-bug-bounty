@@ -1,0 +1,25 @@
+Received: by 2001:db8::1 with SMTP id synthetic;
+        Mon, 23 Nov 2026 10:00:01 -0800 (PST)
+X-Original-Sender: alice@example.org
+X-Original-Authentication-Results: mx.example.com;
+       spf=pass smtp.mailfrom=alice@example.org
+Precedence: list
+Mailing-list: list bounty@example.com; contact bounty+owners@example.com
+List-ID: <bounty.example.com>
+List-Post: <https://groups.example.com/a/example.com/group/bounty/post>,
+ <mailto:bounty@example.com>
+List-Archive: <https://groups.example.com/a/example.com/group/bounty/>
+List-Unsubscribe: <mailto:groups-manage+unsubscribe@example.com>,
+ <https://groups.example.com/a/example.com/group/bounty/subscribe>
+From: Alice <alice@example.org>
+To: bounty@example.com
+Subject: Synthetic finding
+Date: Mon, 23 Nov 2026 19:00:00 +0100
+Message-ID: <synthetic-group@example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+
+A synthetic submission.
+
+-- 
+You received this message because you are subscribed to the "bounty" group.

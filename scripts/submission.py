@@ -3,6 +3,9 @@ Computes the submission hash of a submission email (an `.eml` file, such as
 Gmail's "Download message"), and its bond ID when given the bond's owner.
 """
 
+import base64
+import binascii
+import re
 from email import policy
 from email.headerregistry import AddressHeader, HeaderRegistry
 from email.parser import BytesParser
@@ -23,13 +26,132 @@ REGISTRY.map_to_type(ORIGINAL_SENDER.lower(), AddressHeader)
 POLICY = policy.default.clone(header_factory=REGISTRY)
 
 
+def header_values(message, name):
+    """
+    The raw values of the headers of `message` named `name`, compared
+    case-insensitively, each unfolded, as the bounty bot reads them.
+    """
+    return [
+        unfold(value)
+        for key, value in message.raw_items()
+        if key.lower() == name.lower()
+    ]
+
+
+def unfold(value):
+    """
+    Unfolds a raw header value: removes each line break, CRLF or a bare LF,
+    that is followed by a space or a tab, and nothing else.
+    """
+    return re.sub(r"\r?\n(?=[ \t])", "", value)
+
+
+# The charsets of encoded words that are decoded. All three are ASCII-compatible,
+# and decoded bytes are kept as they are.
+CHARSETS = ("us-ascii", "utf-8", "iso-8859-1")
+
+
+class EncodingError(Exception):
+    """An encoded subject that is not of the narrow form that is decoded."""
+
+
+def decode_subject(value):
+    """
+    Decodes the RFC 2047 encoded words in the (unfolded) subject `value`, as
+    the bounty bot does. Every `=?` must start an encoded word of the form
+    `=?charset?B?text?=` or `=?charset?Q?text?=` (see `decode_word`), that is
+    the whole value or separated from its neighbours by spaces or tabs.
+    Whitespace between two encoded words is dropped, and all other text is
+    kept as it is. Decoded bytes are not converted from their charset, but kept
+    one character per byte, so that only ASCII passes `normalize_subject`.
+    Raises an `EncodingError` otherwise.
+    """
+    decoded, rest, after_word = [], value, False
+    while (start := rest.find("=?")) != -1:
+        text, rest = rest[:start], rest[start + 2 :]
+        if text[-1:] not in ("", " ", "\t"):
+            raise EncodingError("an encoded word must follow a space or tab")
+        if not (after_word and not text.strip(" \t")):
+            decoded.append(text)
+        word, rest = decode_word(rest)
+        if rest[:1] not in ("", " ", "\t"):
+            raise EncodingError("an encoded word must be followed by a space or tab")
+        decoded.append(word.decode("latin-1"))
+        after_word = True
+    decoded.append(rest)
+    return "".join(decoded)
+
+
+def decode_word(word):
+    """
+    Decodes the encoded word at the start of `word`, after its `=?`, and
+    returns its bytes and what follows its `?=`. The charset is one of
+    `CHARSETS`. The encoding is `B`, with canonical padded base64 text (zero
+    padding bits), or `Q`, whose text is printable ASCII, with `_` for a space
+    and `=XX` for a byte. The text is not empty. All but the text are
+    case-insensitive.
+    """
+    parts = word.split("?", 3)
+    if len(parts) != 4 or not parts[3].startswith("="):
+        raise EncodingError("an encoded word must be =?charset?encoding?text?=")
+    charset, encoding, text, rest = parts
+    if charset.lower() not in CHARSETS:
+        raise EncodingError(f"unsupported charset: {charset!r}")
+    if not text:
+        raise EncodingError("an encoded word must not be empty")
+    if encoding in ("B", "b"):
+        return decode_b(text), rest[1:]
+    if encoding in ("Q", "q"):
+        return decode_q(text), rest[1:]
+    raise EncodingError(f"unsupported encoding: {encoding!r}")
+
+
+def decode_b(text):
+    """Decodes canonical padded base64 `text`, whose padding bits are zero."""
+    try:
+        decoded = base64.b64decode(text.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error):
+        decoded = None
+    # Re-encoding rejects non-zero padding bits, which `b64decode` ignores.
+    if decoded is None or base64.b64encode(decoded).decode() != text:
+        raise EncodingError("invalid base64")
+    return decoded
+
+
+def decode_q(text):
+    """
+    Decodes `Q` text: `_` is a space, `=XX` the byte with the hex digits `XX`
+    (in either case), and every other printable ASCII character but `=` and
+    `?` itself.
+    """
+    decoded, index = bytearray(), 0
+    while index < len(text):
+        char = text[index]
+        if char == "_":
+            decoded.append(ord(" "))
+        elif char == "=":
+            digits = text[index + 1 : index + 3]
+            if len(digits) != 2 or not all(
+                d in "0123456789abcdefABCDEF" for d in digits
+            ):
+                raise EncodingError("invalid Q escape")
+            decoded.append(int(digits, 16))
+            index += 2
+        elif "!" <= char <= "~" and char != "?":
+            decoded.append(ord(char))
+        else:
+            raise EncodingError(f"invalid Q character: {char!r}")
+        index += 1
+    return bytes(decoded)
+
+
 def read_submission(path, sender_header="From"):
     """
     The normalized email (the `sender_header` address) and subject of the
     submission email at `path`. Raises a `ScriptError` if the email is not a
     valid submission: it must have exactly one `sender_header` address and one
-    `Subject`, the subject must follow the submission rules
-    (`common.normalize_subject`), and it must not have attachments or any parts
+    `Subject`, the subject (decoded by `decode_subject`) must follow the
+    submission rules (`common.normalize_subject`), and it must not have attachments or any parts
     other than text.
     """
     with open(path, "rb") as file:
@@ -44,9 +166,19 @@ def read_submission(path, sender_header="From"):
     if not sender.username or not sender.domain:
         raise common.ScriptError(f"invalid {sender_header} address: {sender}")
 
-    subjects = message.get_all("Subject", [])
+    # The subject is decoded from the raw header, as the bounty bot does,
+    # instead of with the policy's more lenient decoding.
+    subjects = header_values(message, "Subject")
     if len(subjects) != 1:
         raise common.ScriptError("the email must have exactly one Subject")
+    try:
+        subject = decode_subject(subjects[0])
+    except EncodingError as error:
+        raise common.ScriptError(
+            f"the subject's encoding is not supported ({error}); only RFC 2047 "
+            "encoded words =?charset?B|Q?text?= in us-ascii, utf-8 or iso-8859-1, "
+            "separated by spaces, are decoded"
+        ) from None
 
     for part in message.walk():
         if part.is_attachment() or part.get_filename() is not None:
@@ -58,7 +190,7 @@ def read_submission(path, sender_header="From"):
 
     try:
         email = common.normalize_email(sender.addr_spec)
-        subject = common.normalize_subject(str(subjects[0]))
+        subject = common.normalize_subject(subject)
     except ValueError as error:
         raise common.ScriptError(error) from None
     return email, subject

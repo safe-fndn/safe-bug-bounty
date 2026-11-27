@@ -1,5 +1,6 @@
 from email import policy
 from email.message import EmailMessage
+from pathlib import Path
 
 import pytest
 from hexbytes import HexBytes
@@ -11,6 +12,12 @@ import submission
 EMAIL = "alice@example.com"
 SUBJECT = "Reentrancy in Vault.withdraw"
 OWNER = "0x0000000000000000000000000000000000005afe"
+
+# A submission email as the bug bounty mailing list delivers it, with LF line
+# endings. The bounty bot's test vectors are generated from it by replacing its
+# `Subject`, so it must stay a valid submission.
+GROUP = Path(__file__).parent / "fixtures" / "group.eml"
+GROUP_SUBJECT = "Subject: Synthetic finding\n"
 
 
 def printed(output, label):
@@ -124,6 +131,118 @@ def test_read_submission_rejects_inline_image(eml):
     email.add_related(b"\x89PNG", maintype="image", subtype="png")
     with pytest.raises(common.ScriptError, match="image/png"):
         submission.read_submission(eml(email))
+
+
+def test_read_submission_group(eml):
+    path = eml(GROUP.read_bytes())
+    result = submission.read_submission(str(path), submission.ORIGINAL_SENDER)
+    assert result == ("alice@example.org", "Synthetic finding")
+
+
+# The cases of the bounty bot's subject test vectors
+# (`crates/bot/tests/vectors/subjects.py` in bounty-bot): the values of the
+# `Subject` headers that replace that of `GROUP`, and the subject that the bot
+# accepts, or `None` if it rejects them.
+SUBJECT_CASES = [
+    ("plain", ["Synthetic finding"], "Synthetic finding"),
+    ("surrounding whitespace", [" \t Synthetic finding \t"], "Synthetic finding"),
+    ("inner tab", ["Synthetic \t finding"], None),
+    ("missing", [], None),
+    ("duplicate", ["Synthetic finding", "Synthetic finding"], None),
+    ("empty", [""], None),
+    ("folded", ["Synthetic\n finding"], "Synthetic finding"),
+    ("folded with a tab", ["Synthetic\n\tfinding"], None),
+    ("B", ["=?utf-8?B?U3ludGhldGljIGZpbmRpbmc=?="], "Synthetic finding"),
+    ("B, no padding", ["=?utf-8?B?U3ludGhldGljIGZpbmRpbmdz?="], "Synthetic findings"),
+    (
+        "B, two padding characters",
+        ["=?utf-8?B?U3ludGhldGljIGZpbmRpbmdzIQ==?="],
+        "Synthetic findings!",
+    ),
+    ("Q", ["=?utf-8?Q?Synthetic_finding?="], "Synthetic finding"),
+    (
+        "Q with escapes",
+        ["=?utf-8?Q?Synthetic=20finding=3F=3d?="],
+        "Synthetic finding?=",
+    ),
+    ("us-ascii", ["=?us-ascii?q?Synthetic_finding?="], "Synthetic finding"),
+    ("iso-8859-1", ["=?iso-8859-1?b?U3ludGhldGljIGZpbmRpbmc=?="], "Synthetic finding"),
+    ("uppercase charset", ["=?UTF-8?Q?Synthetic_finding?="], "Synthetic finding"),
+    (
+        "mixed case charset",
+        ["=?Us-Ascii?b?U3ludGhldGljIGZpbmRpbmc=?="],
+        "Synthetic finding",
+    ),
+    (
+        "adjacent",
+        ["=?utf-8?q?Synthetic_?= \t =?utf-8?b?ZmluZGluZw==?="],
+        "Synthetic finding",
+    ),
+    (
+        "adjacent, folded",
+        ["=?utf-8?q?Synthetic_?=\n =?utf-8?q?finding?="],
+        "Synthetic finding",
+    ),
+    (
+        "mixed with plain text",
+        ["Re:  =?utf-8?q?Synthetic?=  finding"],
+        "Re:  Synthetic  finding",
+    ),
+    (
+        "encoded whitespace trimmed",
+        ["=?utf-8?q?_Synthetic_finding_?="],
+        "Synthetic finding",
+    ),
+    ("encoded empty", ["=?utf-8?q?_?="], None),
+    ("empty encoded text", ["=?utf-8?q??= Synthetic finding"], None),
+    ("B without padding", ["=?utf-8?b?U3ludGhldGljIGZpbmRpbmc?="], None),
+    ("B with a bad character", ["=?utf-8?b?U3ludGhldGljIGZpbmRpbmc!?="], None),
+    ("B with non-zero padding bits", ["=?utf-8?b?U3ludGhldGljIGZpbmRpbmd=?="], None),
+    ("Q with a bad escape", ["=?utf-8?q?Synthetic=2xfinding?="], None),
+    ("Q with a space", ["=?utf-8?q?Synthetic finding?="], None),
+    ("unterminated", ["=?utf-8?q?Synthetic_finding"], None),
+    ("unknown charset", ["=?windows-1252?q?Synthetic_finding?="], None),
+    ("charset with a language", ["=?utf-8*en?q?Synthetic_finding?="], None),
+    ("unknown encoding", ["=?utf-8?x?Synthetic_finding?="], None),
+    ("encoded word inside a word", ["Re:=?utf-8?q?Synthetic?= finding"], None),
+    ("text after an encoded word", ["=?utf-8?q?Synthetic?=_finding"], None),
+    (
+        "adjacent without whitespace",
+        ["=?utf-8?q?Synthetic_?==?utf-8?q?finding?="],
+        None,
+    ),
+    ("plain =?", ["Synthetic =? finding"], None),
+    ("encoded UTF-8", ["=?utf-8?q?Synth=C3=A9tic_finding?="], None),
+    ("encoded ISO-8859-1", ["=?iso-8859-1?q?Synth=E9tic_finding?="], None),
+    ("raw UTF-8", ["Synthétic finding"], None),
+    ("control character", ["Synthetic\x01finding"], None),
+    ("DEL", ["Synthetic\x7ffinding"], None),
+    ("encoded control character", ["=?utf-8?q?Synthetic=01finding?="], None),
+    ("encoded line break", ["=?utf-8?b?U3ludGhldGljCmZpbmRpbmc=?="], None),
+]
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [case[1:] for case in SUBJECT_CASES],
+    ids=[case[0] for case in SUBJECT_CASES],
+)
+def test_read_submission_subject_vectors(eml, values, expected):
+    fixture = GROUP.read_text()
+    raw = fixture.replace(GROUP_SUBJECT, "".join(f"Subject: {v}\n" for v in values))
+    path = str(eml(raw.encode()))
+    if expected is None:
+        with pytest.raises(common.ScriptError):
+            submission.read_submission(path, submission.ORIGINAL_SENDER)
+    else:
+        _, subject = submission.read_submission(path, submission.ORIGINAL_SENDER)
+        assert subject == expected
+
+
+def test_read_submission_rejects_unsupported_encoding(eml):
+    raw = f"From: {EMAIL}\r\nSubject: =?windows-1252?q?Bug?=\r\n\r\nx\r\n"
+    with pytest.raises(common.ScriptError, match="encoding is not supported"):
+        submission.read_submission(eml(raw.encode()))
 
 
 def test_main(eml, capsys):
