@@ -81,6 +81,21 @@ def test_main_no_salt(salt, tmp_path, capsys):
     }
 
 
+@pytest.mark.parametrize(
+    "email, warns",
+    [("\ua7dc@example.org", True), ("élodie@example.com", False)],
+)
+def test_main_email_warning(email, warns, salt, tmp_path, capsys):
+    path = tmp_path / "bond.json"
+    argv = ["--owner", OWNER, "--email", email, "--subject", SUBJECT]
+    bond.main(argv + ["--out", str(path)])
+    output = capsys.readouterr()
+
+    assert ("lowercasing depends on the Unicode version" in output.err) == warns
+    assert printed(output.out, "Email") == email.lower()
+    assert path.exists()
+
+
 def test_main_defaults(salt, monkeypatch, tmp_path, capsys, safe_token):
     monkeypatch.chdir(tmp_path)
     bond.main(["--owner", OWNER, "--email", EMAIL, "--subject", SUBJECT])
@@ -118,7 +133,42 @@ def test_main_defaults(salt, monkeypatch, tmp_path, capsys, safe_token):
         ),
         (
             ["--owner", OWNER, "--email", " ", "--subject", SUBJECT],
-            "argument --email: the email is empty",
+            "argument --email: not a plain email address",
+        ),
+        (
+            ["--owner", OWNER, "--email", "alice", "--subject", SUBJECT],
+            "argument --email: not a plain email address",
+        ),
+        (
+            ["--owner", OWNER, "--email", "a@b@example.com", "--subject", SUBJECT],
+            "argument --email: not a plain email address",
+        ),
+        (
+            ["--owner", OWNER, "--email", '"a b"@example.com', "--subject", SUBJECT],
+            "argument --email: not a plain email address",
+        ),
+        (
+            ["--owner", OWNER, "--email", "alice@[192.0.2.1]", "--subject", SUBJECT],
+            "argument --email: not a plain email address",
+        ),
+        (
+            ["--owner", OWNER, "--email", "a..b@example.com", "--subject", SUBJECT],
+            "argument --email: not a plain email address",
+        ),
+        (
+            ["--owner", OWNER, "--email", "alice @example.com", "--subject", SUBJECT],
+            "argument --email: not a plain email address",
+        ),
+        (
+            [
+                "--owner",
+                OWNER,
+                "--email",
+                "Alice <alice@example.com>",
+                "--subject",
+                SUBJECT,
+            ],
+            "argument --email: not a plain email address",
         ),
         (
             ["--owner", OWNER, "--email", EMAIL, "--subject", "Bug\tin Vault"],

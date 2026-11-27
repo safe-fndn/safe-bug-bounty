@@ -4,6 +4,7 @@ it approves the bond amount and calls `bond` on the `BountyBond` contract, with
 the Safe as the bond's owner.
 """
 
+import sys
 from pathlib import Path
 
 from hexbytes import HexBytes
@@ -20,7 +21,9 @@ def main(argv=None):
         help="the Safe that posts the bond and can claim it back",
     )
     parser.add_argument(
-        "--email", required=True, help="the email address of the submission"
+        "--email",
+        required=True,
+        help="the plain email address (local@domain) that the submission is sent from",
     )
     parser.add_argument(
         "--subject", required=True, help="the subject line of the submission"
@@ -40,6 +43,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
+        common.check_email(args.email)
         email = common.normalize_email(args.email)
     except ValueError as error:
         parser.error(f"argument --email: {error}")
@@ -49,6 +53,9 @@ def main(argv=None):
         parser.error(f"argument --subject: {error}")
     if args.salt:
         subject = common.salt_subject(subject)
+
+    if common.email_needs_warning(email):
+        print(common.EMAIL_WARNING, file=sys.stderr)
 
     address = common.bond_address(args)
     submission = common.compute_submission_hash(email, subject)

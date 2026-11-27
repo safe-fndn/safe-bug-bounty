@@ -345,6 +345,76 @@ def test_normalize_email_invalid(email):
 
 
 @pytest.mark.parametrize(
+    "email",
+    [
+        "alice@example.com",
+        "Alice.B+tag@Sub.Example.COM",
+        " \talice@example.com\n",
+        "o'brien@example.com",
+        "élodie@example.com",
+        "张伟@example.com",
+    ],
+)
+def test_check_email(email):
+    common.check_email(email)
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "",
+        "alice",
+        "alice@",
+        "@example.com",
+        "a@b@example.com",
+        '"a b"@example.com',
+        "alice@[192.0.2.1]",
+        "a..b@example.com",
+        ".a@example.com",
+        "a.@example.com",
+        "alice @example.com",
+        "Alice <alice@example.com>",
+    ],
+)
+def test_check_email_invalid(email):
+    with pytest.raises(ValueError, match="not a plain email address"):
+        common.check_email(email)
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "alice@example.com",
+        "élodie@example.com",
+        "андрей@example.com",
+        "γιώργος@example.com",
+        "张伟@example.com",
+        "µ@example.com",
+        "ẞ@example.com",
+    ],
+)
+def test_email_needs_no_warning(email):
+    assert not common.email_needs_warning(email)
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        # U+A7DC, unassigned in Python 3.13, lowercased by the bot's Rust.
+        "\ua7dc@example.org",
+        # U+A794, in Latin Extended-D.
+        "\ua794@example.org",
+        # Cherokee, which gained lowercase letters in Unicode 8.0.
+        "\u13a0@example.org",
+        # Fullwidth.
+        "\uff21@example.org",
+    ],
+)
+def test_email_needs_warning(email):
+    assert common.email_needs_warning(email)
+
+
+@pytest.mark.parametrize(
     "subject, expected",
     [
         (SUBJECT, SUBJECT),
