@@ -374,6 +374,7 @@ def test_main_error(eml):
 def list_message(original_sender="Alice@Example.COM"):
     """A submission email received through the bug bounty mailing list."""
     email = message(sender="'Alice' via Bounty <bounty@example.org>")
+    email["Message-ID"] = "<submission@example.com>"
     if original_sender is not None:
         email["X-Original-Sender"] = original_sender
     return email
@@ -408,6 +409,7 @@ def test_main_original_sender(eml, capsys):
 
 
 HEADERS = ["From", submission.ORIGINAL_SENDER]
+MESSAGE_ID = "Message-ID: <submission@example.com>\n"
 
 
 def sender_message(header, *values):
@@ -415,7 +417,7 @@ def sender_message(header, *values):
     senders = "".join(f"{header}: {value}\n" for value in values)
     if header != "From":
         senders += "From: Bounty <bounty@example.org>\n"
-    return f"{senders}Subject: {SUBJECT}\n\nDetails.\n".encode()
+    return f"{senders}Subject: {SUBJECT}\n{MESSAGE_ID}\nDetails.\n".encode()
 
 
 @pytest.mark.parametrize("header", HEADERS)
@@ -480,3 +482,68 @@ def test_main_sender_warning(eml, capsys, header, address, warns):
 
     assert printed(output.out, "Email") == address.lower()
     assert ("lowercasing depends on the Unicode version" in output.err) == warns
+
+
+def headers_message(headers):
+    """A raw email delivered through the mailing list, with `headers` added."""
+    return (
+        f"X-Original-Sender: {EMAIL}\nFrom: {EMAIL}\nSubject: {SUBJECT}\n"
+        f"{headers}\nDetails.\n"
+    ).encode()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        f"In-Reply-To:\n{MESSAGE_ID}",
+        f"In-Reply-To: \t\n{MESSAGE_ID}",
+        f"References: <original@example.com>\n{MESSAGE_ID}",
+        f"Auto-Submitted: no\n{MESSAGE_ID}",
+        f"Auto-Submitted: No (comment)\n{MESSAGE_ID}",
+        f"Auto-Submitted:\n{MESSAGE_ID}",
+        "Message-ID: <a@b>\n",
+        "Message-ID:\n <a.b+c@d.example>\n",
+        "message-id: <a@b>\n",
+    ],
+)
+def test_read_submission_headers(eml, headers):
+    path = eml(headers_message(headers))
+    result = submission.read_submission(path, submission.ORIGINAL_SENDER)
+    assert result == (EMAIL, SUBJECT)
+
+
+@pytest.mark.parametrize(
+    "headers, match",
+    [
+        (f"In-Reply-To: <x@example.com>\n{MESSAGE_ID}", "reply"),
+        (f"In-Reply-To:\n <x@example.com>\n{MESSAGE_ID}", "reply"),
+        (f"Auto-Submitted: auto-replied\n{MESSAGE_ID}", "automated"),
+        (f"Auto-Submitted: Auto-Generated; x\n{MESSAGE_ID}", "automated"),
+        ("", "Message-ID"),
+        ("Message-ID: <a@b>\nMessage-ID: <a@b>\n", "Message-ID"),
+        ("Message-ID: a@b\n", "Message-ID"),
+        ("Message-ID: <ab>\n", "Message-ID"),
+        ("Message-ID: <a@b@c>\n", "Message-ID"),
+        ("Message-ID: <@b>\n", "Message-ID"),
+        ("Message-ID: <a@>\n", "Message-ID"),
+        ("Message-ID: <a b@c>\n", "Message-ID"),
+        ("Message-ID: <a@b> (comment)\n", "Message-ID"),
+        ("Message-ID: <a@b> <c@d>\n", "Message-ID"),
+        ("Message-ID: <é@b>\n", "Message-ID"),
+        ("Message-ID: <>\n", "Message-ID"),
+    ],
+)
+def test_read_submission_rejects_headers(eml, headers, match):
+    path = eml(headers_message(headers))
+    with pytest.raises(common.ScriptError, match=match):
+        submission.read_submission(path, submission.ORIGINAL_SENDER)
+
+
+def test_read_submission_missing_message_id(eml, capsys):
+    path = eml(message())
+    assert submission.read_submission(path) == (EMAIL, SUBJECT)
+    assert "no Message-ID" in capsys.readouterr().err
+    path = eml(list_message())
+    del_id = path.read_bytes().replace(b"Message-ID: <submission@example.com>\n", b"")
+    with pytest.raises(common.ScriptError, match="Message-ID"):
+        submission.read_submission(eml(del_id), submission.ORIGINAL_SENDER)

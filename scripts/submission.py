@@ -49,6 +49,11 @@ def unfold(value):
     return re.sub(r"\r?\n(?=[ \t])", "", value)
 
 
+# The ASCII whitespace that the bounty bot trims (`trim_ascii` in Rust), which
+# unlike `string.whitespace` does not include a vertical tab.
+TRIM = " \t\r\n\f"
+
+
 # The charsets of encoded words that are decoded. All three are ASCII-compatible,
 # and decoded bytes are kept as they are.
 CHARSETS = ("us-ascii", "utf-8", "iso-8859-1")
@@ -234,8 +239,7 @@ def read_sender(message, header):
     values = header_values(message, header)
     if len(values) != 1:
         raise common.ScriptError(f"the email must have exactly one {header} address")
-    # The ASCII whitespace that the bot trims (`trim_ascii` in Rust).
-    value = values[0].strip(" \t\r\n\f")
+    value = values[0].strip(TRIM)
     address = angle_addr(value[:-1]) if value.endswith(">") else value
     # The parser decodes header bytes as ASCII, with the others escaped, and a
     # non-ASCII address must be UTF-8.
@@ -274,18 +278,77 @@ def angle_addr(value):
     return None
 
 
+def check_headers(message, delivered):
+    """
+    Raises a `ScriptError` if `message` would be ignored or rejected by the
+    bounty bot for its headers: a non-empty `In-Reply-To` (a reply), an
+    `Auto-Submitted` keyword (up to the first `;` or `(`) that is neither empty
+    nor `no` (automated), or not exactly one well-formed `Message-ID`. A
+    message that was not `delivered` through the mailing list, such as a
+    draft, may have no `Message-ID`, since the mail client adds it when
+    sending, and a note says so instead.
+    """
+    if any(value.strip(TRIM) for value in header_values(message, "In-Reply-To")):
+        raise common.ScriptError(
+            "the email has an In-Reply-To header, so the bounty bot treats it as "
+            "a reply and ignores it; send the report as a new email instead"
+        )
+    for value in header_values(message, "Auto-Submitted"):
+        keyword = re.split(r"[;(]", value, maxsplit=1)[0].strip(TRIM)
+        if keyword and keyword.lower() != "no":
+            raise common.ScriptError(
+                f"the email is automated (Auto-Submitted: {keyword}), so the "
+                "bounty bot ignores it"
+            )
+    ids = header_values(message, "Message-ID")
+    if not ids and not delivered:
+        print(
+            "note: the email has no Message-ID; the mail client adds one when "
+            "sending it",
+            file=sys.stderr,
+        )
+    elif len(ids) != 1 or not is_message_id(ids[0]):
+        raise common.ScriptError("the email must have exactly one valid Message-ID")
+
+
+def is_message_id(value):
+    """
+    Whether the unfolded `Message-ID` value `value` is, once trimmed, exactly
+    `<id>`, where `id` is printable ASCII without `<`, `>` or whitespace, with
+    exactly one `@` that has at least one character on each side.
+    """
+    value = value.strip(TRIM)
+    if not (value.startswith("<") and value.endswith(">")):
+        return False
+    id = value[1:-1]
+    local, _, domain = id.partition("@")
+    return (
+        all("!" <= char <= "~" and char not in "<>" for char in id)
+        and id.count("@") == 1
+        and bool(local)
+        and bool(domain)
+    )
+
+
 def read_submission(path, sender_header="From"):
     """
     The normalized email (the `sender_header` address) and subject of the
     submission email at `path`. Raises a `ScriptError` if the email is not a
-    valid submission: it must have exactly one `sender_header` address
-    (`read_sender`) and one `Subject`, the subject (decoded by `decode_subject`) must follow the
-    submission rules (`common.normalize_subject`), and it must not have
-    attachments or any parts other than text (`check_part`).
+    valid submission, as the bounty bot checks it:
+
+    - it must be a new email, not automated, with one valid Message-ID
+      (`check_headers`; a draft may have none, but an email delivered through
+      the mailing list, read with `sender_header` `X-Original-Sender`, may not);
+    - it must have exactly one `sender_header` address (`read_sender`);
+    - it must have exactly one `Subject`, which once decoded
+      (`decode_subject`) follows the submission rules
+      (`common.normalize_subject`);
+    - it must not have attachments or parts other than text (`check_part`).
     """
     with open(path, "rb") as file:
         message = BytesParser(policy=POLICY).parse(file)
 
+    check_headers(message, delivered=sender_header == ORIGINAL_SENDER)
     email = read_sender(message, sender_header)
 
     # The subject is decoded from the raw header, as the bounty bot does,
