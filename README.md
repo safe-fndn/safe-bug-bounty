@@ -72,6 +72,7 @@ For emails received through the bug bounty mailing list, whose sender is rewritt
 - `scripts/`: utilities for bonding bug bounty submissions.
 - `tests/`: contract and script tests (pytest and titanoboa).
 - `certora/`: formal verification specs (Certora Prover).
+- `docs/`: audit reports.
 
 ### Tests
 
@@ -103,3 +104,7 @@ Running the prover requires Java 19 or later (21 recommended) and a Certora key 
 ```sh
 just certora ClaimAfterLockup
 ```
+
+## Audits
+
+- [By ack3](docs/audit.md)
