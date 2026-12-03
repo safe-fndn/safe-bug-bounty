@@ -7,6 +7,7 @@ import secrets
 import string
 import sys
 import time
+import unicodedata
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import NamedTuple
@@ -303,12 +304,79 @@ def contract_method(abi, name):
 # (`string.whitespace`) only.
 
 
+# Lowercasing non-ASCII depends on the Unicode version, and the bounty bot's
+# can be newer than this script's Python, so an address with a rare cased
+# character may hash differently in the two. `check_email` checks the address
+# grammar that the bot accepts, and `email_needs_warning` flags those
+# characters, before this rule is applied.
 def normalize_email(email):
     """The normalized email: trimmed and lowercased."""
     email = email.strip(string.whitespace).lower()
     if not email:
         raise ValueError("the email is empty")
     return email
+
+
+# The ASCII characters of an atom (RFC 5322 `atext`) besides letters and digits.
+ATEXT_SPECIALS = "!#$%&'*+-/=?^_`{|}~"
+
+
+def is_dot_atom(value):
+    """
+    Whether `value` is a dot-atom: one or more non-empty atoms joined by single
+    dots, of RFC 5322 `atext` or non-ASCII characters.
+    """
+    return all(
+        atom
+        and all(
+            char in ATEXT_SPECIALS or not char.isascii() or char.isalnum()
+            for char in atom
+        )
+        for atom in value.split(".")
+    )
+
+
+def check_email(email):
+    """
+    Checks that `email`, once trimmed, is a plain address `local@domain` of two
+    dot-atoms, the only form that the bounty bot accepts: no display name,
+    angle brackets, whitespace, quoted local part or domain literal. Raises a
+    `ValueError` otherwise.
+    """
+    local, at, domain = email.strip(string.whitespace).partition("@")
+    if not at or not is_dot_atom(local) or not is_dot_atom(domain):
+        raise ValueError(f"not a plain email address (local@domain): {email!r}")
+
+
+# The message for an email that `email_needs_warning`.
+EMAIL_WARNING = (
+    "warning: the email contains characters whose lowercasing depends on the "
+    "Unicode version, which can differ between this script and the bounty bot, "
+    "so the submission hash may not match and the submission may be treated as "
+    "unbonded. Check with `just submission` before sending, or use another "
+    "address."
+)
+
+
+def email_needs_warning(email):
+    """
+    Whether `email` has a non-ASCII character that the bounty bot may lowercase
+    differently from this script's Python: one unassigned in Python's Unicode
+    database (newer than it), or a cased one outside Latin-1 Supplement to
+    Cyrillic Supplement (U+0080-U+052F) and Latin Extended Additional and Greek
+    Extended (U+1E00-U+1FFF), whose lowercasing has not changed since Unicode
+    5.0. This is an empirical rule that assumes the bot's Unicode version is at
+    least Python's.
+    """
+    return any(
+        unicodedata.category(char) == "Cn"
+        or (
+            (char.lower() != char or char.upper() != char)
+            and not ("\u0080" <= char <= "\u052f" or "\u1e00" <= char <= "\u1fff")
+        )
+        for char in email
+        if not char.isascii()
+    )
 
 
 def normalize_subject(subject):
