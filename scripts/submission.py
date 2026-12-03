@@ -6,6 +6,7 @@ Gmail's "Download message"), and its bond ID when given the bond's owner.
 import base64
 import binascii
 import re
+import sys
 from email import policy
 from email.headerregistry import AddressHeader, HeaderRegistry
 from email.parser import BytesParser
@@ -20,7 +21,9 @@ import common
 ORIGINAL_SENDER = "X-Original-Sender"
 
 # The default policy, with `X-Original-Sender` parsed as an address header like
-# `From`. The registry is a copy, so that `policy.default` is not changed.
+# `From`. The registry is a copy, so that `policy.default` is not changed. The
+# sender is read from the raw header (`read_sender`), but the bounty bot's
+# test vector generator parses with this policy.
 REGISTRY = HeaderRegistry()
 REGISTRY.map_to_type(ORIGINAL_SENDER.lower(), AddressHeader)
 POLICY = policy.default.clone(header_factory=REGISTRY)
@@ -218,26 +221,72 @@ def check_part(part):
         raise common.ScriptError(f"the email has a {ctype} part without parts")
 
 
+def read_sender(message, header):
+    """
+    The normalized address of the only `header` of `message`, as the bounty bot
+    reads `X-Original-Sender`. Once trimmed, the value is a plain address, or
+    `display-name <address>` (or `<address>`), whose display name is dropped.
+    The display name must not have a special (`()<>[]:;@\\,`) outside quoted
+    strings, and the address must pass `common.is_addr_spec` as it is, so
+    comments, groups, address lists, quoted local parts and domain literals
+    are rejected. Raises a `ScriptError` otherwise.
+    """
+    values = header_values(message, header)
+    if len(values) != 1:
+        raise common.ScriptError(f"the email must have exactly one {header} address")
+    # The ASCII whitespace that the bot trims (`trim_ascii` in Rust).
+    value = values[0].strip(" \t\r\n\f")
+    address = angle_addr(value[:-1]) if value.endswith(">") else value
+    # The parser decodes header bytes as ASCII, with the others escaped, and a
+    # non-ASCII address must be UTF-8.
+    try:
+        address = address.encode("ascii", "surrogateescape").decode("utf-8")
+    except (AttributeError, UnicodeError):
+        address = None
+    if address is None or not common.is_addr_spec(address):
+        raise common.ScriptError(
+            f"invalid {header} address (it must be a plain address local@domain, "
+            f"optionally as Name <local@domain>): {value}"
+        )
+    return common.normalize_email(address)
+
+
+def angle_addr(value):
+    """
+    What follows the first `<` outside quoted strings in `value`, whose `>` is
+    already removed, or `None` if the display name before it contains a
+    special outside a quoted string, an unterminated quoted string, or no `<`.
+    """
+    quoted = escaped = False
+    for index, char in enumerate(value):
+        if quoted and escaped:
+            escaped = False
+        elif quoted and char == "\\":
+            escaped = True
+        elif char == '"':
+            quoted = not quoted
+        elif quoted:
+            pass
+        elif char == "<":
+            return value[index + 1 :]
+        elif char in "()>[]:;@\\,":
+            return None
+    return None
+
+
 def read_submission(path, sender_header="From"):
     """
     The normalized email (the `sender_header` address) and subject of the
     submission email at `path`. Raises a `ScriptError` if the email is not a
-    valid submission: it must have exactly one `sender_header` address and one
-    `Subject`, the subject (decoded by `decode_subject`) must follow the
+    valid submission: it must have exactly one `sender_header` address
+    (`read_sender`) and one `Subject`, the subject (decoded by `decode_subject`) must follow the
     submission rules (`common.normalize_subject`), and it must not have
     attachments or any parts other than text (`check_part`).
     """
     with open(path, "rb") as file:
         message = BytesParser(policy=POLICY).parse(file)
 
-    senders = message.get_all(sender_header, [])
-    if len(senders) != 1 or len(senders[0].addresses) != 1:
-        raise common.ScriptError(
-            f"the email must have exactly one {sender_header} address"
-        )
-    [sender] = senders[0].addresses
-    if not sender.username or not sender.domain:
-        raise common.ScriptError(f"invalid {sender_header} address: {sender}")
+    email = read_sender(message, sender_header)
 
     # The subject is decoded from the raw header, as the bounty bot does,
     # instead of with the policy's more lenient decoding.
@@ -257,7 +306,6 @@ def read_submission(path, sender_header="From"):
         check_part(part)
 
     try:
-        email = common.normalize_email(sender.addr_spec)
         subject = common.normalize_subject(subject)
     except ValueError as error:
         raise common.ScriptError(error) from None
@@ -284,6 +332,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     email, subject = read_submission(args.eml, args.sender_header)
+    if common.email_needs_warning(email):
+        print(common.EMAIL_WARNING, file=sys.stderr)
     submission = common.compute_submission_hash(email, subject)
 
     print(f"Email:           {email}")
