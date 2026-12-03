@@ -51,6 +51,11 @@ def main(argv=None):
         subject = common.normalize_subject(args.subject)
     except ValueError as error:
         parser.error(f"argument --subject: {error}")
+    # The bounty bot reads every `=?` in a subject as the start of an RFC 2047
+    # encoded word, which it either rejects or decodes, so the hash of a
+    # subject containing one never matches.
+    if "=?" in subject:
+        parser.error("argument --subject: the subject must not contain '=?'")
     if args.salt:
         subject = common.salt_subject(subject)
 
