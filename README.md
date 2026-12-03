@@ -62,6 +62,8 @@ just submission FILE.eml [--owner SAFE] [options]
 
 Reads a submission email, such as one downloaded from Gmail with "Download message", and prints its sender, subject and submission hash. With `--owner`, it also prints the bond ID for that Safe, which can be compared with the bonds posted on-chain. The email must have a single sender, `local@domain` or `Name <local@domain>` as the bounty bot reads it (no comments, groups, quoted local parts or domain literals, and with the same warning for non-ASCII addresses as `just bond`), and a single subject; the subject must follow the same rules as in `just bond` (an encoded subject is only decoded in the narrow form that the bounty bot accepts: RFC 2047 encoded words in `us-ascii`, `utf-8` or `iso-8859-1`, separated from other text by spaces); and the email must not have attachments (or file names) or any parts other than `text/plain`, `text/html`, `multipart/alternative` and `multipart/mixed`.
 
+The email must also be a new email, not a reply (with an `In-Reply-To` header) or automated (with an `Auto-Submitted` header other than `no`), which the bounty bot ignores, and have one valid `Message-ID`. A draft without a `Message-ID` is accepted with a note, since the mail client adds one when sending.
+
 For emails received through the bug bounty mailing list, whose sender is rewritten to the list's address, use `--original-sender` to take the sender from the `X-Original-Sender` header instead.
 
 ## Development
