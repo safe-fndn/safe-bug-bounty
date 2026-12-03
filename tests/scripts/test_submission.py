@@ -129,8 +129,104 @@ def test_read_submission_rejects_attachment(eml):
 def test_read_submission_rejects_inline_image(eml):
     email = message()
     email.add_related(b"\x89PNG", maintype="image", subtype="png")
-    with pytest.raises(common.ScriptError, match="image/png"):
+    with pytest.raises(common.ScriptError, match="multipart/related"):
         submission.read_submission(eml(email))
+
+
+def test_read_submission_multipart_mixed_footer(eml):
+    email = message()
+    email.add_alternative("<p>Details.</p>", subtype="html")
+    email.make_mixed()
+    email.attach(EmailMessage())
+    email.get_payload()[1].set_content("-- \nA footer.")
+    assert submission.read_submission(eml(email)) == (EMAIL, SUBJECT)
+
+
+def mime(body, headers=""):
+    """A raw email with `body` (a MIME entity: its headers and body)."""
+    return f"From: {EMAIL}\nSubject: {SUBJECT}\n{headers}{body}".encode()
+
+
+def multipart(subtype, *parts):
+    """A raw `multipart/<subtype>` entity of the raw entities `parts`."""
+    body = "".join(f"--b\n{part}" for part in parts)
+    return f'Content-Type: multipart/{subtype}; boundary="b"\n\n{body}--b--\n'
+
+
+TEXT = "Content-Type: text/plain\n\nDetails.\n"
+
+
+def with_text(part):
+    """A `multipart/mixed` entity of a text part and `part`."""
+    return multipart("mixed", TEXT, part)
+
+
+def test_read_submission_part_without_content_type(eml):
+    path = eml(mime(with_text("\nMore details.\n")))
+    assert submission.read_submission(path) == (EMAIL, SUBJECT)
+
+
+@pytest.mark.parametrize(
+    "entity, match",
+    [
+        (
+            with_text("Content-Type: text/calendar\n\nBEGIN:VCALENDAR\n"),
+            "text/calendar",
+        ),
+        (multipart("signed", TEXT, TEXT), "multipart/signed"),
+        (multipart("report", TEXT, TEXT), "multipart/report"),
+        (
+            with_text(f"Content-Type: message/rfc822\n\nSubject: Forwarded\n{TEXT}"),
+            "message/rfc822",
+        ),
+        ("Content-Type: application/pdf\n\nJVBERi0=\n", "application/pdf"),
+        ("Content-Type: garbage\n\nDetails.\n", "garbage"),
+        ("Content-Type:\n\nDetails.\n", "text parts"),
+        (
+            with_text(
+                "Content-Type: text/plain\n"
+                'Content-Disposition: attachment; filename="poc.txt"\n\nPoC\n'
+            ),
+            "attachments",
+        ),
+        (with_text("Content-Disposition: ATTACHMENT\n\nPoC\n"), "attachments"),
+        (
+            with_text("Content-Disposition: inline; filename*=utf-8''poc.txt\n\nPoC\n"),
+            "attachments",
+        ),
+        (
+            with_text("Content-Type: text/plain; name*0*=x-unknown''poc\n\nPoC\n"),
+            "attachments",
+        ),
+        (
+            with_text('Content-Type: text/plain; Name*0="poc"; name*1=".txt"\n\nPoC\n'),
+            "attachments",
+        ),
+        (with_text('Content-Type: text/plain; filename="x"\n\nPoC\n'), "attachments"),
+        (
+            with_text('Content-Disposition: inline; filename="x"\n\nPoC\n'),
+            "attachments",
+        ),
+        (
+            with_text("Content-Type: text/plain\nContent-Type: text/plain\n\nMore.\n"),
+            "several",
+        ),
+        (
+            with_text(
+                "Content-Disposition: inline\nContent-Disposition: inline\n\nMore.\n"
+            ),
+            "several",
+        ),
+        ("Content-Type: multipart/mixed\n\n--b\nDetails.\n--b--\n", "without parts"),
+        (
+            'Content-Type: multipart/mixed; boundary="b"\n\nDetails.\n',
+            "without parts",
+        ),
+    ],
+)
+def test_read_submission_rejects_part(eml, entity, match):
+    with pytest.raises(common.ScriptError, match=match):
+        submission.read_submission(eml(mime(entity)))
 
 
 def test_read_submission_group(eml):

@@ -145,14 +145,87 @@ def decode_q(text):
     return bytes(decoded)
 
 
+# The MIME types that a part may have, as the bounty bot allows.
+PART_TYPES = ("text/plain", "text/html", "multipart/alternative", "multipart/mixed")
+
+
+def split_params(value):
+    """
+    The `;`-separated items of a raw `Content-Type` or `Content-Disposition`
+    value, outside double-quoted strings (where `\\` escapes the next
+    character), each trimmed: the type, then the parameters.
+    """
+    items, item, quoted, escaped = [], [], False, False
+    for char in value:
+        if escaped:
+            escaped = False
+        elif quoted and char == "\\":
+            escaped = True
+        elif char == '"':
+            quoted = not quoted
+        elif char == ";" and not quoted:
+            items.append("".join(item).strip())
+            item = []
+            continue
+        item.append(char)
+    items.append("".join(item).strip())
+    return items
+
+
+def is_filename(param):
+    """
+    Whether `param` (`name=value`) is a `filename` or `name` parameter, in any
+    of its RFC 2231 forms (`name*`, `name*0`, `name*0*`, ...): by its name,
+    lowercased, up to the first `*`.
+    """
+    name = param.partition("=")[0].strip().lower()
+    return name.partition("*")[0] in ("filename", "name")
+
+
+def check_part(part):
+    """
+    Raises a `ScriptError` if the MIME `part` is not allowed, as the bounty bot
+    checks it: it must have at most one `Content-Type` and one
+    `Content-Disposition`, a type in `PART_TYPES` (a part without
+    `Content-Type` is `text/plain`), no `attachment` disposition, no `filename`
+    or `name` parameter in either header, and, if it is a multipart, at least
+    one part. The raw headers are used, since the parsed ones turn an invalid
+    type into `text/plain` and can miss RFC 2231 file names.
+    """
+    types = header_values(part, "Content-Type")
+    dispositions = header_values(part, "Content-Disposition")
+    if len(types) > 1 or len(dispositions) > 1:
+        raise common.ScriptError(
+            "the email must not have a part with several Content-Type or "
+            "Content-Disposition headers"
+        )
+    ctype, *ctype_params = split_params(types[0]) if types else ["text/plain"]
+    disposition, *disposition_params = (
+        split_params(dispositions[0]) if dispositions else [""]
+    )
+    if disposition.lower() == "attachment" or any(
+        map(is_filename, ctype_params + disposition_params)
+    ):
+        raise common.ScriptError("the email must not have attachments")
+    if ctype.lower() not in PART_TYPES:
+        raise common.ScriptError(
+            f"the email must only have text parts ({', '.join(PART_TYPES)}): {ctype}"
+        )
+    payload = part.get_payload()
+    if ctype.lower().startswith("multipart/") and not (
+        isinstance(payload, list) and payload
+    ):
+        raise common.ScriptError(f"the email has a {ctype} part without parts")
+
+
 def read_submission(path, sender_header="From"):
     """
     The normalized email (the `sender_header` address) and subject of the
     submission email at `path`. Raises a `ScriptError` if the email is not a
     valid submission: it must have exactly one `sender_header` address and one
     `Subject`, the subject (decoded by `decode_subject`) must follow the
-    submission rules (`common.normalize_subject`), and it must not have attachments or any parts
-    other than text.
+    submission rules (`common.normalize_subject`), and it must not have
+    attachments or any parts other than text (`check_part`).
     """
     with open(path, "rb") as file:
         message = BytesParser(policy=POLICY).parse(file)
@@ -181,12 +254,7 @@ def read_submission(path, sender_header="From"):
         ) from None
 
     for part in message.walk():
-        if part.is_attachment() or part.get_filename() is not None:
-            raise common.ScriptError("the email must not have attachments")
-        if part.get_content_maintype() not in ("text", "multipart"):
-            raise common.ScriptError(
-                f"the email must only have text parts: {part.get_content_type()}"
-            )
+        check_part(part)
 
     try:
         email = common.normalize_email(sender.addr_spec)
