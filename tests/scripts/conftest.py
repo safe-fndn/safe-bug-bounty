@@ -8,8 +8,7 @@ from hexbytes import HexBytes
 
 import common
 
-# The runtime code of the Safe singleton factory, from its deployment
-# transaction in `safe-fndn/safe-singleton-factory` (`artifacts/1`).
+# The runtime code of the EIP-7997 deterministic deployment factory.
 FACTORY_CODE = HexBytes(
     "0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe036016000"
     "81602082378035828234f58015156039578182fd5b8082525050506014600cf3"
@@ -28,7 +27,8 @@ def safe_token():
 
 @pytest.fixture
 def factory():
-    """The Safe singleton factory at its address."""
+    """The EIP-7997 deterministic deployment factory at its address."""
+    assert keccak(FACTORY_CODE) == common.FACTORY_CODE_HASH
     boa.env.set_code(common.FACTORY, FACTORY_CODE)
 
 

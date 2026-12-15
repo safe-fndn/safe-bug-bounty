@@ -29,10 +29,16 @@ BOND_TYPE = "Bond(address owner,Submission submission)" + SUBMISSION_TYPE
 
 CONTRACT = Path(__file__).parents[1] / "contracts" / "BountyBond.vy"
 
-# The Safe singleton factory, a `CREATE2` factory at the same address on every
-# bytecode-compatible EVM chain. Its call data is a 32-byte salt followed by
-# the init code.
-FACTORY = "0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7"
+# The EIP-7997 deterministic deployment factory, a `CREATE2` factory at the same
+# address on every chain where it exists. Its call data is a 32-byte salt
+# followed by the init code, and it returns the 20-byte address it deployed to.
+# Its keyless deployment transaction is signed with secp256k1, so it must only
+# be used where it is a predeploy or is already deployed, with runtime code of
+# keccak256 `FACTORY_CODE_HASH`, and never deployed by us.
+FACTORY = "0x4e59b44847b379578588920cA78FbF26c0B4956C"
+FACTORY_CODE_HASH = HexBytes(
+    "0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989"
+)
 
 # The ERC20 functions that the scripts call, as an ABI.
 ERC20_ABI = [

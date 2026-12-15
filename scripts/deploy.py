@@ -1,6 +1,7 @@
 """
 Writes a Safe Transaction Builder bundle that deploys `contracts/BountyBond.vy`
-through the Safe singleton factory, and prints the address it will have.
+through the EIP-7997 deterministic deployment factory, and prints the address
+it will have.
 """
 
 from pathlib import Path
@@ -34,6 +35,12 @@ def main(argv=None):
     print(f"  lockup:       {args.lockup}")
     print(f"  CREATE2 salt: {HexBytes(args.create2_salt).to_0x_hex()}")
     print(f"Transaction bundle: {path}")
+    print(
+        f"Before executing the bundle, check that the code at {common.FACTORY} "
+        f"has keccak256 {common.FACTORY_CODE_HASH.to_0x_hex()} on chain ID "
+        f"{args.chain_id}, the EIP-7997 deterministic deployment factory. "
+        "Do not deploy the factory where it does not exist."
+    )
 
 
 if __name__ == "__main__":

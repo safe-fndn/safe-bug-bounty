@@ -13,8 +13,6 @@ The permissionless on-chain submission bond for the Safe bug bounty. To submit a
 | Lockup       | `2592000`                                                            | 30 days     |
 | CREATE2 salt | `0x0000000000000000000000000000000000000000000000000000000000000000` |             |
 
-These are the defaults of the scripts, so `just deploy` reproduces this address.
-
 ## Setup
 
 Requires Python 3.13 and [`just`](https://github.com/casey/just).
@@ -43,7 +41,7 @@ The scripts in `scripts/` are utilities for bonding bug bounty submissions. Bond
 
 Transactions are only written as Safe Transaction Builder bundles. To use an EOA instead, send the transactions in the bundle yourself: each one has a target (`to`), a value and either raw call data or a contract method with its arguments, in order.
 
-`BountyBond` is deployed through the [Safe singleton factory](https://github.com/safe-fndn/safe-singleton-factory), so its address depends only on its deployment parameters. All scripts accept the same options, which default to the production values:
+`BountyBond` is deployed with `CREATE2` through the [EIP-7997](https://eips.ethereum.org/EIPS/eip-7997) deterministic deployment factory at `0x4e59b44847b379578588920cA78FbF26c0B4956C`, so its address depends only on its deployment parameters. Only deploy to chains where the factory already exists, and check that its code has keccak256 `0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989` before executing a deployment bundle. All scripts accept the same options, which default to the production values:
 
 | Option           | Default                                                              |                             |
 | ---------------- | -------------------------------------------------------------------- | --------------------------- |
