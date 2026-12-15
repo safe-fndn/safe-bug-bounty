@@ -39,6 +39,7 @@ def test_main(factory, execute, tmp_path, capsys, safe_token):
     assert "lockup:       2592000" in output
     assert f"CREATE2 salt: 0x{'00' * 32}" in output
     assert f"Transaction bundle: {path}" in output
+    assert f"check that the code at {common.FACTORY} has keccak256 " in output
     assert json.loads(path.read_text())["chainId"] == "1"
 
 

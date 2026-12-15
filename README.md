@@ -13,7 +13,7 @@ The permissionless on-chain submission bond for the Safe bug bounty. To submit a
 | Lockup       | `2592000`                                                            | 30 days     |
 | CREATE2 salt | `0x0000000000000000000000000000000000000000000000000000000000000000` |             |
 
-These are the defaults of the scripts, so `just deploy` reproduces this address.
+This deployment was made through the [Safe singleton factory](https://github.com/safe-fndn/safe-singleton-factory). The scripts now deploy through the [EIP-7997](https://eips.ethereum.org/EIPS/eip-7997) deterministic deployment factory instead (see [Tools](#tools)), so with the same defaults `just deploy` writes a bundle for a new address, `0xAA48c83BeF1D8BD9EDd84BE2CF2B0786E5680116`. Bundles written by `just bond` and `just claim` target that new address too, so do not use them on mainnet until `BountyBond` is deployed there.
 
 ## Setup
 
@@ -43,7 +43,7 @@ The scripts in `scripts/` are utilities for bonding bug bounty submissions. Bond
 
 Transactions are only written as Safe Transaction Builder bundles. To use an EOA instead, send the transactions in the bundle yourself: each one has a target (`to`), a value and either raw call data or a contract method with its arguments, in order.
 
-`BountyBond` is deployed through the [Safe singleton factory](https://github.com/safe-fndn/safe-singleton-factory), so its address depends only on its deployment parameters. All scripts accept the same options, which default to the production values:
+`BountyBond` is deployed with `CREATE2` through the [EIP-7997](https://eips.ethereum.org/EIPS/eip-7997) deterministic deployment factory at `0x4e59b44847b379578588920cA78FbF26c0B4956C`, so its address depends only on its deployment parameters. The scripts cannot check the chain, so before executing a deployment bundle, check that the code at the factory address has keccak256 `0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989`, the runtime code required by EIP-7997. The factory's keyless deployment transaction is signed with secp256k1, so only deploy to chains where the factory is a predeploy or is already deployed, and never deploy the factory yourself. Earlier versions of the scripts deployed through the [Safe singleton factory](https://github.com/safe-fndn/safe-singleton-factory), which is deployed to each new chain with a transaction signed by a secp256k1 key, so the addresses differ. All scripts accept the same options, which default to the production values:
 
 | Option           | Default                                                              |                             |
 | ---------------- | -------------------------------------------------------------------- | --------------------------- |

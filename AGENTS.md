@@ -20,7 +20,7 @@ Run `just fix` and then `just lint` before committing: they format the Python, M
 
 ### Tests
 
-Shared fixtures (accounts, the mock token, the `BountyBond` contract) live in `tests/conftest.py`; `tests/contracts/conftest.py` only adds contract-test mocks. `pytest.ini` puts `scripts/` on `pythonpath`, so tests import script modules such as `common` directly. `tests/scripts/conftest.py` has fixtures that deploy `BountyBond` through the Safe singleton factory (`factory_bond`) and execute a bundle's transactions in titanoboa (`execute_bundle`).
+Shared fixtures (accounts, the mock token, the `BountyBond` contract) live in `tests/conftest.py`; `tests/contracts/conftest.py` only adds contract-test mocks. `pytest.ini` puts `scripts/` on `pythonpath`, so tests import script modules such as `common` directly. `tests/scripts/conftest.py` has fixtures that deploy `BountyBond` through the EIP-7997 deterministic deployment factory (`factory_bond`) and execute a bundle's transactions in titanoboa (`execute_bundle`).
 
 ### Scripts
 
